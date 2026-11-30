@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#0a0d1c">
+<script>try{var t=localStorage.getItem('theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
 <title>Silph Relay — Feed Analytics</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📡</text></svg>">
 <style>
@@ -43,6 +44,15 @@
   --shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
   --btn-ink: #0a0d1c;
 
+  /* themed one-offs */
+  --glow-a: rgba(232, 121, 43, 0.10);
+  --glow-b: rgba(194, 62, 140, 0.09);
+  --focus-ring: rgba(255, 154, 68, 0.18);
+  --axis: rgba(255, 255, 255, 0.14);
+  --hover-fill: rgba(255, 255, 255, 0.04);
+  --track: rgba(255, 255, 255, 0.04);
+  --empty-cell: rgba(255, 255, 255, 0.035);
+
   /* type */
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, "Helvetica Neue", sans-serif;
   --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
@@ -63,6 +73,81 @@
   --s-other: var(--faint);
 }
 
+/* ===== Light theme — follows the system unless the toggle pins one.
+   The two blocks below must carry identical values. Series 1 and 5 get
+   their own brighter fills: the darkened accent and warn text colours
+   are too close to tell apart as bars. ===== */
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    color-scheme: light;
+    --bg: #f4f5f9;
+    --bg-raised: #eceef4;
+    --card: #ffffff;
+    --card-chrome: #f6f7fa;
+    --border: rgba(15, 23, 42, 0.12);
+    --border-hover: rgba(168, 67, 0, 0.55);
+    --text: #131720;
+    --muted: #4a5464;
+    --faint: #5f6b7c;
+    --accent: #a84300;
+    --accent-deep: #8a3600;
+    --magenta: #a82a74;
+    --live: #0b6b3a;
+    --warn: #7a5200;
+    --down: #b3261e;
+    --series-blue: #2f62c9;
+    --grid: rgba(15, 23, 42, 0.09);
+    --fill-accent: rgba(168, 67, 0, 0.10);
+    --tag-bg: rgba(168, 67, 0, 0.09);
+    --tag-text: #8a3600;
+    --shadow: 0 10px 30px rgba(15, 23, 42, 0.08);
+    --btn-ink: #ffffff;
+    --glow-a: rgba(232, 121, 43, 0.08);
+    --glow-b: rgba(194, 62, 140, 0.06);
+    --focus-ring: rgba(168, 67, 0, 0.20);
+    --axis: rgba(15, 23, 42, 0.28);
+    --hover-fill: rgba(15, 23, 42, 0.05);
+    --track: rgba(15, 23, 42, 0.06);
+    --empty-cell: rgba(15, 23, 42, 0.05);
+    --s1: #d05a0c;
+    --s5: #9a7400;
+  }
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f4f5f9;
+  --bg-raised: #eceef4;
+  --card: #ffffff;
+  --card-chrome: #f6f7fa;
+  --border: rgba(15, 23, 42, 0.12);
+  --border-hover: rgba(168, 67, 0, 0.55);
+  --text: #131720;
+  --muted: #4a5464;
+  --faint: #5f6b7c;
+  --accent: #a84300;
+  --accent-deep: #8a3600;
+  --magenta: #a82a74;
+  --live: #0b6b3a;
+  --warn: #7a5200;
+  --down: #b3261e;
+  --series-blue: #2f62c9;
+  --grid: rgba(15, 23, 42, 0.09);
+  --fill-accent: rgba(168, 67, 0, 0.10);
+  --tag-bg: rgba(168, 67, 0, 0.09);
+  --tag-text: #8a3600;
+  --shadow: 0 10px 30px rgba(15, 23, 42, 0.08);
+  --btn-ink: #ffffff;
+  --glow-a: rgba(232, 121, 43, 0.08);
+  --glow-b: rgba(194, 62, 140, 0.06);
+  --focus-ring: rgba(168, 67, 0, 0.20);
+  --axis: rgba(15, 23, 42, 0.28);
+  --hover-fill: rgba(15, 23, 42, 0.05);
+  --track: rgba(15, 23, 42, 0.06);
+  --empty-cell: rgba(15, 23, 42, 0.05);
+  --s1: #d05a0c;
+  --s5: #9a7400;
+}
+
 * { box-sizing: border-box; }
 body {
   margin: 0;
@@ -79,8 +164,8 @@ body::before {
   z-index: -1;
   pointer-events: none;
   background:
-    radial-gradient(900px 480px at 15% -10%, rgba(232, 121, 43, 0.10), transparent 60%),
-    radial-gradient(800px 480px at 90% 0%, rgba(194, 62, 140, 0.09), transparent 60%);
+    radial-gradient(900px 480px at 15% -10%, var(--glow-a), transparent 60%),
+    radial-gradient(800px 480px at 90% 0%, var(--glow-b), transparent 60%);
 }
 ::selection { background: var(--accent-deep); color: var(--btn-ink); }
 a { color: var(--accent); text-decoration: none; }
@@ -185,7 +270,7 @@ input, select {
 }
 input:focus, select:focus {
   outline: none; border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(255, 154, 68, 0.18);
+  box-shadow: 0 0 0 3px var(--focus-ring);
 }
 .log-toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
 .log-toolbar input[type="search"] { flex: 1 1 240px; min-width: 150px; }
@@ -225,11 +310,11 @@ th .sort-ind { color: var(--accent); margin-left: 5px; }
 /* ===== charts ===== */
 .chart { width: 100%; display: block; overflow: visible; }
 .chart text { font-family: var(--font-mono); font-size: 10px; fill: var(--faint); letter-spacing: 0.04em; }
-.chart .axis-line { stroke: rgba(255,255,255,0.14); stroke-width: 1; }
+.chart .axis-line { stroke: var(--axis); stroke-width: 1; }
 .chart .grid-line { stroke: var(--grid); stroke-width: 1; }
 .chart .val-label { fill: var(--text); font-variant-numeric: tabular-nums; }
 .chart .bucket-hit { fill: transparent; cursor: pointer; }
-.chart .bucket-hit:hover { fill: rgba(255,255,255,0.04); }
+.chart .bucket-hit:hover { fill: var(--hover-fill); }
 .chart .bucket-hit.is-sel { fill: var(--fill-accent); }
 .seg-rect { transition: opacity 0.2s ease; }
 
@@ -303,6 +388,7 @@ footer {
     </div>
     <span class="panel__note" id="sel-note"></span>
     <span class="spacer"></span>
+    <button class="btn" id="btn-theme" type="button" title="Colour theme" aria-label="Colour theme: auto. Click to change">auto</button>
     <button class="btn" id="btn-refresh">↻ Refresh</button>
   </div>
 
@@ -417,7 +503,7 @@ footer {
     const n = parseInt(full.slice(0, 6), 16);
     return `${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}`;
   }
-  const EMPTY_CELL = "rgba(255, 255, 255, 0.035)";
+  const emptyCell = () => cssVar("--empty-cell");
   const heatFill = (alpha) => `rgba(${rgbChannels(cssVar("--accent"))}, ${alpha})`;
 
   // ---------------------------------------------------------------- state
@@ -808,7 +894,7 @@ footer {
 
       svg.appendChild(svgEl("rect", {
         x: labelW, y: yTop + 5, width: trackW, height: rowH - 10, rx: 4,
-        fill: "rgba(255,255,255,0.04)", "pointer-events": "none",
+        fill: cssVar("--track"), "pointer-events": "none",
       }));
       svg.appendChild(svgEl("rect", {
         class: "seg-rect", x: labelW, y: yTop + 5, width: w, height: rowH - 10,
@@ -883,7 +969,7 @@ footer {
         const cell = svgEl("rect", {
           class: "heat-cell", x: left + h * cw, y: top + d * ch,
           width: Math.max(cw - cellGap, 1), height: ch - cellGap, rx: 3,
-          fill: n === 0 ? EMPTY_CELL : heatFill(alpha.toFixed(3)),
+          fill: n === 0 ? emptyCell() : heatFill(alpha.toFixed(3)),
         });
         cell.addEventListener("mousemove", (e) =>
           showTooltip(e, `<div class="tt-head">${DAYS[d]} · ${String(h).padStart(2, "0")}:00</div><div class="tt-row">Posts<b>${n}</b></div>`)
@@ -901,7 +987,7 @@ footer {
     scale.innerHTML =
       `<span>Less</span><span class="ramp">` +
       [0, 0.25, 0.45, 0.65, 0.85, 1].map((a) =>
-        `<i style="background:${a === 0 ? EMPTY_CELL : heatFill(a)}"></i>`).join("") +
+        `<i style="background:${a === 0 ? emptyCell() : heatFill(a)}"></i>`).join("") +
       `</span><span>More · peak ${max}</span>`;
     host.appendChild(scale);
   }
@@ -1368,6 +1454,37 @@ footer {
     state.hidden = new Set();
     render();
   });
+
+  // Colour theme: auto follows the system, light/dark pin it. The charts
+  // read their colours from the tokens when drawn, so a change re-renders.
+  const themeBtn = document.getElementById("btn-theme");
+  const themeMeta = document.querySelector('meta[name="theme-color"]');
+  const themeMode = () => {
+    const t = document.documentElement.getAttribute("data-theme");
+    return t === "light" || t === "dark" ? t : "auto";
+  };
+  function syncTheme(redraw) {
+    const m = themeMode();
+    themeBtn.textContent = m;
+    themeBtn.setAttribute("aria-label", `Colour theme: ${m}. Click to change`);
+    const bg = cssVar("--bg");
+    if (themeMeta && bg) themeMeta.setAttribute("content", bg);
+    if (redraw) render();
+  }
+  themeBtn.addEventListener("click", () => {
+    const next = { auto: "light", light: "dark", dark: "auto" }[themeMode()];
+    if (next === "auto") document.documentElement.removeAttribute("data-theme");
+    else document.documentElement.setAttribute("data-theme", next);
+    try {
+      if (next === "auto") localStorage.removeItem("theme");
+      else localStorage.setItem("theme", next);
+    } catch {}
+    syncTheme(true);
+  });
+  window.matchMedia("(prefers-color-scheme: light)").addEventListener("change", () => {
+    if (themeMode() === "auto") syncTheme(true);
+  });
+  syncTheme(false);
 
   let resizeTimer;
   window.addEventListener("resize", () => {
