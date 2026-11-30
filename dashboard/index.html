@@ -552,7 +552,12 @@ footer {
   };
   const startOfMonth = (d) => new Date(d.getFullYear(), d.getMonth(), 1);
   const bucketStart = (d) => (state.granularity === "week" ? startOfWeek(d) : startOfMonth(d));
-  const bucketKey = (d) => bucketStart(d).toISOString().slice(0, 10);
+  // Keys are LOCAL calendar dates. toISOString() would give the UTC date, which
+  // for viewers east of UTC is the day before local midnight: months were
+  // labelled a month early and the previous-period lookup never matched.
+  const dateKey = (d) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const bucketKey = (d) => dateKey(bucketStart(d));
 
   const fmtBucket = (dateStr) => {
     const d = new Date(dateStr + "T00:00:00");
@@ -588,7 +593,7 @@ footer {
     const out = [];
     const cur = new Date(first);
     while (cur <= last && out.length < 400) {
-      const k = cur.toISOString().slice(0, 10);
+      const k = dateKey(cur);
       const m = counts.get(k) || new Map();
       out.push({ key: k, counts: m, total: [...m.values()].reduce((a, b) => a + b, 0) });
       if (state.granularity === "week") cur.setDate(cur.getDate() + 7);
@@ -608,7 +613,7 @@ footer {
     const d = new Date(key + "T00:00:00");
     if (state.granularity === "week") d.setDate(d.getDate() - 7);
     else d.setMonth(d.getMonth() - 1);
-    return d.toISOString().slice(0, 10);
+    return dateKey(d);
   }
 
   /** Days elapsed inside the reported period — never counts the future. */
