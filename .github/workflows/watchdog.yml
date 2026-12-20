@@ -25,6 +25,9 @@ jobs:
     timeout-minutes: 2
     steps:
       - name: Checkout scripts
+        # A checkout that hangs on an unreachable github.com (2026-12-18..20)
+        # fails here instead of running out the whole job's timeout.
+        timeout-minutes: 1
         uses: actions/checkout@v5
         with:
           sparse-checkout: src

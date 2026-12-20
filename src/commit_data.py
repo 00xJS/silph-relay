@@ -9,9 +9,17 @@ This never rebases. Each attempt starts from a freshly fetched origin/main and
 re-applies the run's delta on top, so a concurrent push costs a retry, not a
 conflict. Nothing here can lose records: the delta is re-applied in full and
 the save_* helpers de-duplicate.
+
+GitHub being unreachable is expected too (2026-12-18..20: runners could not
+connect to github.com:443, or the connection hung until the job's timeout).
+Every git call has its own timeout, a fetch or push that fails for any reason
+other than a moved remote is retried, and the whole publish gives up after
+PUBLISH_BUDGET_SECONDS so the job fails by itself instead of holding the
+concurrency group until GitHub cancels it.
 """
 import json
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -22,15 +30,54 @@ from tracker import (DELTA_FILE, load_seen_ids, save_seen_ids,
                      load_deliveries, save_deliveries,
                      load_recent_posts, save_recent_posts, save_alert_state)
 
-MAX_ATTEMPTS = 6
+MAX_ATTEMPTS = 6            # pushes lost to a concurrent run before giving up
+GIT_TIMEOUT = 20            # seconds for any one git command
+# Everything here must end well inside the job's timeout-minutes (pipeline.yml),
+# after the bot step has already used up to about a minute of it.
+PUBLISH_BUDGET_SECONDS = float(os.getenv("PUBLISH_BUDGET_SECONDS") or 90)
+# git's own guard against a connection that is open but dead.
+NET_OPTS = ("-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=10")
+# What git says when the push lost a race, as opposed to not reaching GitHub.
+RACE_MARKERS = ("non-fast-forward", "fetch first", "[rejected]", "cannot lock ref")
 DATA_FILES = ["data/seen_ids.json", "data/deliveries.json", "data/recent_posts.json", "data/alerts.json"]
 
 
-def git(*args, check=True):
-    r = subprocess.run(("git",) + args, capture_output=True, text=True)
-    if check and r.returncode != 0:
-        raise RuntimeError(f"git {' '.join(args)} failed:\n{r.stderr.strip()}")
-    return r
+class GitResult:
+    def __init__(self, returncode, stdout, stderr):
+        self.returncode, self.stdout, self.stderr = returncode, stdout, stderr
+
+
+def git(*args, check=True, timeout=GIT_TIMEOUT):
+    # Its own process group: on a timeout git's helper (git-remote-https) must
+    # die too, or it keeps the pipes open and the hang simply moves here.
+    group = {"start_new_session": True} if os.name == "posix" else {}
+    p = subprocess.Popen(("git",) + args, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                         text=True, **group)
+    try:
+        out, err = p.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        try:
+            if group:
+                os.killpg(p.pid, signal.SIGKILL)
+            else:
+                p.kill()
+        except OSError:
+            pass
+        try:
+            p.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
+        out, err, code = "", f"timed out after {timeout}s", 124
+    else:
+        code = p.returncode
+    if check and code != 0:
+        raise RuntimeError(f"git {' '.join(args)} failed:\n{err.strip()}")
+    return GitResult(code, out, err)
+
+
+def last_line(text):
+    lines = [ln.strip() for ln in (text or "").splitlines() if ln.strip()]
+    return lines[-1] if lines else "no output"
 
 
 def apply_delta(delta):
@@ -56,30 +103,62 @@ def main():
         print(f"[commit] Delta unreadable ({e}) — nothing to publish")
         return 0
 
-    for attempt in range(1, MAX_ATTEMPTS + 1):
+    deadline = time.monotonic() + PUBLISH_BUDGET_SECONDS
+    races = unreachable = 0
+
+    def wait(seconds, why):
+        """Sleep before the next attempt; False when the time budget is spent."""
+        if time.monotonic() + seconds + GIT_TIMEOUT > deadline:
+            print(f"[commit] ERROR: gave up after {PUBLISH_BUDGET_SECONDS:.0f}s — {why}. "
+                  f"This run's records are NOT published; the next run may post them again.")
+            return False
+        time.sleep(seconds)
+        return True
+
+    while True:
         # Start from the current remote every time, then re-apply our delta —
         # this is what makes a concurrent push harmless.
-        git("fetch", "--quiet", "origin", "main")
+        r = git(*NET_OPTS, "fetch", "--quiet", "origin", "main", check=False)
+        if r.returncode != 0:
+            unreachable += 1
+            why = f"fetch failed: {last_line(r.stderr)}"
+            print(f"[commit] Cannot reach GitHub (failure {unreachable}) — {why}")
+            if not wait(min(3 * unreachable, 15), why):
+                return 1
+            continue
+
         git("reset", "--quiet", "--hard", "FETCH_HEAD")   # leaves the untracked delta alone
 
         apply_delta(delta)
 
         git("add", *DATA_FILES)
         if git("diff", "--cached", "--quiet", check=False).returncode == 0:
-            print("[commit] Already published by another run — nothing to do")
+            # Also where a push that timed out here but landed on GitHub ends up.
+            print("[commit] Already published — nothing to do")
             return 0
 
         git("commit", "--quiet", "-m", "chore: update seen post IDs [skip ci]")
 
-        if git("push", "--quiet", "origin", "HEAD:main", check=False).returncode == 0:
-            print(f"[commit] Published on attempt {attempt}")
+        r = git(*NET_OPTS, "push", "--quiet", "origin", "HEAD:main", check=False)
+        if r.returncode == 0:
+            print(f"[commit] Published on attempt {races + unreachable + 1}")
             return 0
 
-        print(f"[commit] Remote moved (attempt {attempt}/{MAX_ATTEMPTS}) — retrying on fresh main")
-        time.sleep(1.5 * attempt)
-
-    print(f"[commit] ERROR: could not publish after {MAX_ATTEMPTS} attempts")
-    return 1
+        if any(m in r.stderr for m in RACE_MARKERS):
+            races += 1
+            if races >= MAX_ATTEMPTS:
+                print(f"[commit] ERROR: remote moved {races} times in a row — could not publish")
+                return 1
+            why = "remote kept moving"
+            print(f"[commit] Remote moved (attempt {races}/{MAX_ATTEMPTS}) — retrying on fresh main")
+            pause = 1.5 * races
+        else:
+            unreachable += 1
+            why = f"push failed: {last_line(r.stderr)}"
+            print(f"[commit] Push did not reach GitHub (failure {unreachable}) — {why}")
+            pause = min(3 * unreachable, 15)
+        if not wait(pause, why):
+            return 1
 
 
 if __name__ == "__main__":
