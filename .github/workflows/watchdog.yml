@@ -22,11 +22,22 @@ permissions:
 jobs:
   unstick:
     runs-on: ubuntu-24.04
-    timeout-minutes: 2
+    timeout-minutes: 3
     steps:
       - name: Checkout scripts
+        id: checkout
         # A checkout that hangs on an unreachable github.com (2026-12-18..20)
-        # fails here instead of running out the whole job's timeout.
+        # fails here instead of running out the whole job's timeout — and gets
+        # one more try below.
+        timeout-minutes: 1
+        continue-on-error: true
+        uses: actions/checkout@v5
+        with:
+          sparse-checkout: src
+          show-progress: false
+
+      - name: Checkout scripts (second try)
+        if: ${{ steps.checkout.outcome == 'failure' }}
         timeout-minutes: 1
         uses: actions/checkout@v5
         with:

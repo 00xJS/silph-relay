@@ -14,8 +14,11 @@ GitHub being unreachable is expected too (2026-12-18..20: runners could not
 connect to github.com:443, or the connection hung until the job's timeout).
 Every git call has its own timeout, a fetch or push that fails for any reason
 other than a moved remote is retried, and the whole publish gives up after
-PUBLISH_BUDGET_SECONDS so the job fails by itself instead of holding the
-concurrency group until GitHub cancels it.
+PUBLISH_BUDGET_SECONDS so the job ends by itself instead of holding the
+concurrency group until GitHub cancels it. Giving up fails the run only when
+it leaves a delivered post unrecorded (the next run would relay it again);
+a run that posted nothing ends green with a warning — there is nothing to
+duplicate, and a red run per GitHub blip is noise.
 """
 import json
 import os
@@ -80,6 +83,11 @@ def last_line(text):
     return lines[-1] if lines else "no output"
 
 
+def records_posts(delta):
+    """Does this delta hold anything whose loss could repeat or drop a post?"""
+    return any(delta.get(k) for k in ("seen", "deliveries", "log"))
+
+
 def apply_delta(delta):
     """Union the run's additions into whatever is currently on disk."""
     if delta.get("seen"):
@@ -109,8 +117,15 @@ def main():
     def wait(seconds, why):
         """Sleep before the next attempt; False when the time budget is spent."""
         if time.monotonic() + seconds + GIT_TIMEOUT > deadline:
-            print(f"[commit] ERROR: gave up after {PUBLISH_BUDGET_SECONDS:.0f}s — {why}. "
-                  f"This run's records are NOT published; the next run may post them again.")
+            gave_up = f"gave up after {PUBLISH_BUDGET_SECONDS:.0f}s — {why}"
+            if records_posts(delta):
+                print(f"[commit] ERROR: {gave_up}. "
+                      f"This run's records are NOT published; the next run may post them again.")
+            else:
+                # `::warning::` puts it on the run's summary page
+                print(f"::warning title=Data not published::{gave_up}. The run posted nothing, "
+                      f"so no post can repeat; only its alert state was dropped.")
+                print("[commit] Nothing lost — not failing the run")
             return False
         time.sleep(seconds)
         return True
@@ -124,7 +139,7 @@ def main():
             why = f"fetch failed: {last_line(r.stderr)}"
             print(f"[commit] Cannot reach GitHub (failure {unreachable}) — {why}")
             if not wait(min(3 * unreachable, 15), why):
-                return 1
+                return 1 if records_posts(delta) else 0
             continue
 
         git("reset", "--quiet", "--hard", "FETCH_HEAD")   # leaves the untracked delta alone
@@ -158,7 +173,7 @@ def main():
             print(f"[commit] Push did not reach GitHub (failure {unreachable}) — {why}")
             pause = min(3 * unreachable, 15)
         if not wait(pause, why):
-            return 1
+            return 1 if records_posts(delta) else 0
 
 
 if __name__ == "__main__":

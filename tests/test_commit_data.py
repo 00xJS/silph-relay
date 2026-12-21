@@ -43,7 +43,7 @@ class Clock:
 
 
 class Publish(unittest.TestCase):
-    def run_publish(self, fetches, pushes, staged=None):
+    def run_publish(self, fetches, pushes, staged=None, delta_json='{"seen": ["1"]}'):
         """Run main() with scripted answers; the last answer of each list repeats."""
         calls = {"fetch": 0, "push": 0, "diff": 0}
         script = {"fetch": fetches, "push": pushes, "diff": staged or [DIRTY]}
@@ -60,7 +60,7 @@ class Publish(unittest.TestCase):
         clock = Clock()
         with tempfile.TemporaryDirectory() as d:
             delta = Path(d) / "delta.json"
-            delta.write_text('{"seen": ["1"]}')
+            delta.write_text(delta_json)
             out = StringIO()
             with mock.patch.object(commit_data, "DELTA_FILE", delta), \
                  mock.patch.object(commit_data, "git", fake_git), \
@@ -101,6 +101,19 @@ class Publish(unittest.TestCase):
         code, out, _, elapsed = self.run_publish([REFUSED], [OK])
         self.assertEqual(code, 1)
         self.assertLessEqual(elapsed, commit_data.PUBLISH_BUDGET_SECONDS)
+        self.assertIn("NOT published", out)
+
+    def test_giving_up_is_only_a_warning_when_the_run_posted_nothing(self):
+        quiet = '{"seen": [], "deliveries": [], "log": [], "alerts": {"streak": 1}}'
+        code, out, _, elapsed = self.run_publish([REFUSED], [OK], delta_json=quiet)
+        self.assertEqual(code, 0)
+        self.assertLessEqual(elapsed, commit_data.PUBLISH_BUDGET_SECONDS)
+        self.assertIn("::warning", out)
+        self.assertNotIn("ERROR", out)
+
+    def test_a_delivered_post_left_unrecorded_still_fails_when_the_push_never_lands(self):
+        code, out, _, _ = self.run_publish([OK], [REFUSED])
+        self.assertEqual(code, 1)
         self.assertIn("NOT published", out)
 
     def test_endless_races_still_stop(self):

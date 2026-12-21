@@ -18,13 +18,18 @@ jobs:
     # A hung run would hold the concurrency group and stall every later
     # dispatch — fail fast instead. This only counts once the job is running;
     # a job that never gets a runner is the watchdog's problem (watchdog.yml).
-    timeout-minutes: 3
+    # Every step below is bounded by itself (two 1-minute checkouts, the bot's
+    # ~1 minute, the publish's 90s budget); this is only the backstop.
+    timeout-minutes: 5
 
     steps:
       - name: Checkout repo
+        id: checkout
         # A checkout that hangs on an unreachable github.com (2026-12-18..20)
-        # fails here instead of running out the whole job's timeout.
+        # fails here instead of running out the whole job's timeout — and gets
+        # one more try below before the run is given up.
         timeout-minutes: 1
+        continue-on-error: true
         uses: actions/checkout@v5
         with:
           # The branch as it is when this job STARTS, not the commit it was
@@ -32,6 +37,15 @@ jobs:
           # publishing used to start from data without that run's posts and
           # relay them again: 9 of 200 posts went out twice, 2026-09-17..26.
           # The concurrency group guarantees the previous run has pushed by now.
+          ref: ${{ github.ref }}
+          token: ${{ secrets.GITHUB_TOKEN }}
+          show-progress: false
+
+      - name: Checkout repo (second try)
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        timeout-minutes: 1
+        uses: actions/checkout@v5
+        with:
           ref: ${{ github.ref }}
           token: ${{ secrets.GITHUB_TOKEN }}
           show-progress: false

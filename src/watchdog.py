@@ -11,7 +11,7 @@ can never block it. It only acts when the relay has actually stalled — no
 successful run for STALL_AFTER — and then cancels every relay run still
 unfinished after STUCK_AFTER (a normal run takes under a minute). That's safe
 for a job that never started — nothing was posted or marked seen, so the next
-dispatch picks up the same posts — and long past `timeout-minutes: 3` for one
+dispatch picks up the same posts — and long past `timeout-minutes: 5` for one
 that did. A run that ignores the cancel is force-cancelled on a later pass.
 
 The stall gate matters: GitHub's API also lists a few "ghost" runs, queued with
