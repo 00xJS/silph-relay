@@ -1,7 +1,9 @@
 """Fetch recent posts from the tracked X accounts.
 
 Sources, tried in order for each account:
-  1. FxTwitter's free JSON API — the primary source (no auth, posts seconds old)
+  1. FxTwitter's free JSON API — the primary source (no auth, posts seconds old).
+     Its plain timeline first, then the same timeline "with replies", which is
+     served separately and keeps working when the plain one breaks
   2. Each Nitter instance in NITTER_BASE, via RSS — the fallback
 
 Both report X's own numeric status IDs, so switching source mid-stream can't
@@ -29,17 +31,18 @@ if FEED_SOURCE not in ("auto", "fx", "nitter"):
     FEED_SOURCE = "auto"
 
 # Primary source. FxEmbed documents no hard rate limit ("please be nice") and
-# reserves the right to block abusive IPs/UAs; this relay makes ~10 requests/min.
+# reserves the right to block abusive IPs/UAs; this relay makes ~10 requests/min
+# (up to twice that while the plain timeline is failing).
 FX_API_BASE = (os.getenv("FX_API_BASE") or "https://api.fxtwitter.com").rstrip("/")
 
 # Fallback: Nitter instances, tried in order. Instances come and go — nitter.net,
 # the original fallback, had gone dark by 2026-09 without anyone noticing — so
 # this is a list, it's an Actions variable (changing it needs no commit), and
-# the watchdog checks it every hour. Both defaults were verified on 2026-09-26
-# to serve RSS to a bot. meowing.monster returned exactly FxTwitter's status IDs
-# for all six accounts and runs off Cloudflare, outside FxTwitter's failure
-# domain; thepixora sits behind Cloudflare.
-DEFAULT_NITTER = "https://nitter.meowing.monster,https://shitter.thepixora.com"
+# the watchdog checks it every hour. The two defaults before this one had both
+# left DNS by 2026-12. netbub was verified on 2026-12-21 to serve RSS to a bot
+# for all six accounts, and its robots.txt allows it; it can run some minutes
+# behind FxTwitter.
+DEFAULT_NITTER = "https://nitter.netbub.com"
 NITTER_INSTANCES = [u.strip().rstrip("/") for u in
                     (os.getenv("NITTER_BASE") or DEFAULT_NITTER).split(",") if u.strip()]
 
@@ -164,10 +167,71 @@ def fx_avatar(statuses, account):
     """The tracked account's own avatar, taken from any post it wrote."""
     for st in statuses:
         author = st.get("author") or {}
-        mine = (str(author.get("id") or "") == account.get("user_id")
-                or (author.get("screen_name") or "").lower() == account["handle"].lower())
-        if mine and author.get("avatar_url"):
+        if _is_account(author, account) and author.get("avatar_url"):
             return author["avatar_url"]
+    return None
+
+
+def _is_account(user, account):
+    """Is this FxTwitter user object the tracked account?"""
+    if not isinstance(user, dict):
+        return False
+    return (str(user.get("id") or "") == account.get("user_id")
+            or (user.get("screen_name") or "").lower() == account["handle"].lower())
+
+
+def _reply_target(status):
+    """Handle a status replies to, or "" when it isn't a reply."""
+    replying_to = status.get("replying_to")
+    if isinstance(replying_to, dict):
+        replying_to = replying_to.get("screen_name")
+    return str(replying_to or "")
+
+
+def own_timeline(statuses, account):
+    """Cut a "with replies" timeline down to what the plain one would hold.
+
+    That timeline includes the conversations the account replied in, so it is
+    full of OTHER people's posts, which must never be relayed. Keep only what
+    the account wrote or reposted, minus its replies to other people.
+    """
+    return [s for s in statuses
+            if (_is_account(s.get("author"), account) or _is_account(s.get("reposted_by"), account))
+            and _reply_target(s).lower() in ("", account["handle"].lower())]
+
+
+def fx_statuses(account):
+    """The account's recent statuses from FxTwitter, or None if it can't say.
+
+    The plain timeline has answered HTTP 500 on and off, for every account,
+    since 2026-12-10 21:52 UTC (github.com/FxEmbed/FxEmbed/issues/2850), while
+    "with replies" kept answering — so that is asked next.
+    """
+    handle = account["handle"]
+    target = f"id:{account['user_id']}" if account.get("user_id") else handle
+    url    = f"{FX_API_BASE}/2/profile/{target}/statuses"
+
+    print(f"  [fetcher] Fetching {account['display']} — {url}")
+    for query in ("", "?with_replies=1"):
+        try:
+            r = net.request(url + query, timeout=FX_TIMEOUT)
+            data = r.json() if r.ok else {}
+        except Exception as e:
+            print(f"  [fetcher] FxTwitter request failed for {handle}: {e}")
+            return None  # unreachable or hung: a second request would only cost time
+
+        if not isinstance(data, dict):
+            data = {}
+        statuses = data.get("results")
+        if data.get("code") == 200 and isinstance(statuses, list):
+            if query:
+                statuses = own_timeline(statuses, account)
+            if statuses:
+                return statuses
+        print(f"  [fetcher] FxTwitter unusable response for {handle}{' with replies' if query else ''} "
+              f"(HTTP {r.status}, code={data.get('code')})")
+        if r.status == 429:
+            return None  # asked to slow down — don't answer that with another request
     return None
 
 
@@ -176,24 +240,9 @@ def fetch_account_fx(account, seen_nums):
 
     Returns (posts, skip_ids), or None on failure so the caller can fall back.
     """
-    handle = account["handle"]
-    target = f"id:{account['user_id']}" if account.get("user_id") else handle
-    url    = f"{FX_API_BASE}/2/profile/{target}/statuses"
-
-    print(f"  [fetcher] Fetching {account['display']} — {url}")
-    try:
-        r = net.request(url, timeout=FX_TIMEOUT)
-        data = r.json() if r.ok else {}
-    except Exception as e:
-        print(f"  [fetcher] FxTwitter request failed for {handle}: {e}")
-        return None
-
-    if not isinstance(data, dict):
-        data = {}
-    statuses = data.get("results")
-    if data.get("code") != 200 or not isinstance(statuses, list) or not statuses:
-        print(f"  [fetcher] FxTwitter unusable response for {handle} "
-              f"(HTTP {r.status}, code={data.get('code')})")
+    handle   = account["handle"]
+    statuses = fx_statuses(account)
+    if statuses is None:
         return None
 
     avatar = fx_avatar(statuses, account)
@@ -219,10 +268,7 @@ def fetch_account_fx(account, seen_nums):
             continue
 
         # Skip replies to OTHER accounts; keep self-replies (thread continuations)
-        replying_to = st.get("replying_to")
-        if isinstance(replying_to, dict):
-            replying_to = replying_to.get("screen_name") or ""
-        if replying_to and str(replying_to).lower() != handle.lower():
+        if _reply_target(st).lower() not in ("", handle.lower()):
             skip_ids.add(post_url)
             continue
 

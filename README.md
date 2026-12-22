@@ -33,7 +33,7 @@ Nitter RSS feeds (fallback) ─┴→ fetcher.py → discord_poster.py → Disco
                          tracker.py (data/*.json, committed back)
 ```
 
-1. **fetcher.py** pulls each account's recent posts (all accounts in parallel) from [FxTwitter's](https://docs.fxembed.com) free no-auth JSON API. If FxTwitter fails for an account, it falls back to a list of Nitter instances' RSS feeds, in order. Both report X's own post IDs, so switching source can't cause repeats.
+1. **fetcher.py** pulls each account's recent posts (all accounts in parallel) from [FxTwitter's](https://docs.fxembed.com) free no-auth JSON API. If FxTwitter's plain timeline fails for an account, it asks for the "with replies" timeline and keeps only the account's own posts and reposts. If that fails too, it falls back to a list of Nitter instances' RSS feeds, in order. Both report X's own post IDs, so switching source can't cause repeats.
 2. Already-relayed posts (matched by numeric post ID), replies to other accounts, and stale posts (>24h) are filtered out; images are downloaded.
 3. **discord_poster.py** sends each new post to its channel's webhook, with the images attached.
 4. The data files are committed back to the repo after each run, so the next run knows what has already been relayed.
@@ -73,7 +73,7 @@ Two things run alongside the relay so a failure is fixed or reported instead of 
 
 **1. Post sources — nothing to configure**
 
-Posts come from [FxTwitter's](https://docs.fxembed.com) free JSON API: no key, no account, no setup. The Nitter fallback defaults to instances that were working in September 2026. Nitter instances come and go, so you can override them with the `NITTER_BASE` variable (below).
+Posts come from [FxTwitter's](https://docs.fxembed.com) free JSON API: no key, no account, no setup. The Nitter fallback defaults to an instance that was working in December 2026. Nitter instances come and go, so you can override them with the `NITTER_BASE` variable (below).
 
 **2. Create the Discord webhooks**
 
@@ -113,7 +113,7 @@ Settings → Secrets and variables → Actions → Variables. Changes take effec
 |---|---|---|
 | `POLL_CYCLES` | `1` | Polls per run for the restock accounts (`3` = every ~20s) |
 | `POLL_MODE` | `clock` | `clock` spreads polls evenly across the minute; `window` is the original timing |
-| `NITTER_BASE` | two public instances | Comma-separated Nitter instances for the fallback, tried in order |
+| `NITTER_BASE` | one public instance | Comma-separated Nitter instances for the fallback, tried in order |
 | `FEED_SOURCE` | `auto` | `auto` (FxTwitter, then Nitter), `fx`, or `nitter` |
 | `DISCORD_ACCOUNT_IDENTITY` | `1` | `0` posts under the webhook's own name and avatar instead of the account's |
 | `DISCORD_RESTOCK_ROLE_ID` | — | A role to mention on fresh restock posts, so members get notified |
@@ -145,6 +145,8 @@ silph-relay/
 │   ├── watchdog.yml      # The watchdog (runs on every relay dispatch)
 │   └── tests.yml         # Runs tests/ when code changes
 ├── tests/
+│   ├── test_fetcher.py   # FxTwitter's timelines: which posts may be relayed, and what is tried next
+│   ├── test_alerts.py    # When a health problem is announced, including one that comes and goes
 │   ├── test_watchdog.py  # Replays real GitHub run history through the watchdog's alerts
 │   └── fixtures/         # That history (2026-10-22)
 ├── dashboard/

@@ -47,9 +47,16 @@ HEALTH_FILE = Path("data/.health.json")
 # A health problem (every source down, a rejected webhook) is announced in
 # Discord only once it has persisted this long — a single bad minute stays
 # quiet — and repeated while it lasts at this interval. Clearing is announced
-# once. The state lives in data/alerts.json and is committed with the data.
+# once, when it has stayed away for ALERT_CLEAR. The state lives in data/alerts.json and is committed with the data.
 ALERT_AFTER  = float(os.getenv("ALERT_AFTER_SECONDS") or 10 * 60)
 ALERT_REMIND = float(os.getenv("ALERT_REMIND_SECONDS") or 6 * 3600)
+# A streak ends only after this long without a bad run. From 2026-12-10 every
+# source failed in about half of all runs, minutes apart; ending the streak at
+# the first good run meant 11 days of that never raised an alert, and committed
+# the state ~600 times a day.
+ALERT_CLEAR  = float(os.getenv("ALERT_CLEAR_SECONDS") or 20 * 60)
+# While a streak lasts, `last_bad` is only this fresh — it costs a commit to move.
+ALERT_TOUCH  = 10 * 60
 
 FAST_HANDLE_SET = {a["handle"] for a in FAST_ACCOUNTS}
 
@@ -163,16 +170,25 @@ def update_alerts(problems):
         since = state.get("since")
         if not since:
             print("[main] Problem streak started — will alert if it persists")
-            return {"since": now, "alerted": None, "problems": problems}
-        alerted = state.get("alerted")
-        due = now - since >= ALERT_AFTER and (not alerted or now - alerted >= ALERT_REMIND)
-        if due and notify("⚠️ Relay has had a problem for "
+            return {"since": now, "last_bad": now, "alerted": None, "problems": problems}
+        alerted  = state.get("alerted")
+        last_bad = state.get("last_bad") or since
+        # last_bad > since: seen again after it began, so two lone blips
+        # ten minutes apart don't count as a problem that persisted
+        due = (now - since >= ALERT_AFTER and last_bad > since
+               and (not alerted or now - alerted >= ALERT_REMIND))
+        if due and notify("⚠️ Relay has had a problem, constantly or on and off, for "
                           f"{(now - since) / 60:.0f} min:\n" + "\n".join(f"• {p}" for p in problems)):
-            return {"since": since, "alerted": now, "problems": problems}
+            return {"since": since, "last_bad": now, "alerted": now, "problems": problems}
+        if now - last_bad >= ALERT_TOUCH:
+            return {"since": since, "last_bad": now, "alerted": alerted, "problems": problems}
         return None
     if state.get("since"):
+        last_bad = state.get("last_bad") or state["since"]
+        if now - last_bad < ALERT_CLEAR:
+            return None  # one good run doesn't end it
         if state.get("alerted"):
-            notify(f"✅ Relay problem cleared after {(now - state['since']) / 60:.0f} min.")
+            notify(f"✅ Relay problem cleared after {(last_bad - state['since']) / 60:.0f} min.")
         return dict(EMPTY_ALERT_STATE)
     return None
 

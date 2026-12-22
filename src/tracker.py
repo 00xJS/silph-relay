@@ -18,10 +18,10 @@ SNIPPET_CHARS     = 220
 
 # Ops-alert state for the relay's own health problems (every source down, a
 # rejected webhook): when the current problem streak began and when it was
-# last reported. Tiny, whole-file, last-writer-wins. Committed so a streak
+# last reported, and roughly when it was last seen (`last_bad`). Tiny, whole-file, last-writer-wins. Committed so a streak
 # survives across runs.
 ALERTS_FILE = Path("data/alerts.json")
-EMPTY_ALERT_STATE = {"since": None, "alerted": None, "problems": []}
+EMPTY_ALERT_STATE = {"since": None, "last_bad": None, "alerted": None, "problems": []}
 
 # What this run added, so the commit step can re-apply it onto a freshly
 # fetched origin/main instead of rebasing (which cannot merge these files).
