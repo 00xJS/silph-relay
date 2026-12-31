@@ -66,6 +66,7 @@ jobs:
           DISCORD_RESTOCK_ROLE_ID:  ${{ vars.DISCORD_RESTOCK_ROLE_ID }}
           DISCORD_WEBHOOK_URL:           ${{ secrets.DISCORD_WEBHOOK_URL }}
           DISCORD_WEBHOOK_URL_RESTOCKS:  ${{ secrets.DISCORD_WEBHOOK_URL_RESTOCKS }}
+          DISCORD_WEBHOOK_URL_ALERTS:    ${{ secrets.DISCORD_WEBHOOK_URL_ALERTS }}   # private; unset = alerts are only logged
         run: python3 -u src/main.py   # unbuffered: each log line appears live, with its real timestamp
 
       - name: Publish updated data
