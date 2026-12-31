@@ -51,5 +51,7 @@ jobs:
           HEALTHCHECK_URL:          ${{ secrets.HEALTHCHECK_URL }}
           HEALTHCHECK_FALLBACK_URL: ${{ secrets.HEALTHCHECK_FALLBACK_URL }}
           WATCHDOG_ALERTS:          ${{ vars.WATCHDOG_ALERTS }}          # 1 = post stall / recovery notices; unset = off
-          DISCORD_WEBHOOK_URL:      ${{ secrets.DISCORD_WEBHOOK_URL }}   # where they go when on (src/alerts.py)
+          DISCORD_WEBHOOK_URL_ALERTS: ${{ secrets.DISCORD_WEBHOOK_URL_ALERTS }}   # where they go when on (src/alerts.py)
+          DISCORD_WEBHOOK_URL:          ${{ secrets.DISCORD_WEBHOOK_URL }}            # these two only so alerts.py
+          DISCORD_WEBHOOK_URL_RESTOCKS: ${{ secrets.DISCORD_WEBHOOK_URL_RESTOCKS }}   # can refuse to post to them
         run: python3 -u src/watchdog.py

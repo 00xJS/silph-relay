@@ -1,9 +1,10 @@
-"""Operational alerts, posted to the Pokémon GO channel's webhook.
+"""Operational alerts, posted to a private Discord webhook for the maintainer.
 
-Why: the heartbeat monitor (healthchecks.io) is optional and, as of October
-2026, not configured — so the 2026-10-05 GitHub Actions outage was only found
-by looking. The Discord webhook, on the other hand, always exists. Alerts are
-rare (one when a problem starts, one when it ends) and never ping anyone.
+They go only to DISCORD_WEBHOOK_URL_ALERTS, which should belong to a channel
+nobody else can see. They used to go to the Pokémon GO channel, where every
+member read them. There is deliberately no fallback to a relay channel: with
+the secret unset (or set to a relay channel's webhook) an alert is only logged,
+as a warning on the run. Alerts never ping anyone.
 """
 import json
 import os
@@ -13,14 +14,19 @@ sys.path.insert(0, os.path.dirname(__file__))
 
 import net
 
-WEBHOOK_ENV = "DISCORD_WEBHOOK_URL"
+WEBHOOK_ENV = "DISCORD_WEBHOOK_URL_ALERTS"
+PUBLIC_WEBHOOK_ENVS = ("DISCORD_WEBHOOK_URL", "DISCORD_WEBHOOK_URL_RESTOCKS")
 
 
 def notify(message, source="silph-relay"):
     """Post one alert. Returns True if Discord accepted it. Never raises."""
     url = (os.getenv(WEBHOOK_ENV) or "").strip()
     if not url:
-        print(f"[alerts] {WEBHOOK_ENV} not set — not sent: {message}")
+        print(f"::warning::[alerts] {WEBHOOK_ENV} not set — not sent: {' '.join(message.split())}")
+        return False
+    if url in {(os.getenv(env) or "").strip() for env in PUBLIC_WEBHOOK_ENVS}:
+        print(f"::warning::[alerts] {WEBHOOK_ENV} is a relay channel's webhook — not sent: "
+              f"{' '.join(message.split())}")
         return False
     body = json.dumps({
         "username":         source,
